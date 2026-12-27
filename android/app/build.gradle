@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'info.kaidagodsemperor.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "info.kaidagodsemperor.app"
+        minSdk 24
+        targetSdk 35
+        versionCode (project.findProperty("appVersionCode") ?: "1").toInteger()
+        versionName (project.findProperty("appVersionName") ?: "1.0.0")
+    }
+
+    sourceSets {
+        main {
+            // Bundle the untouched duplicated site from ../web directly into APK assets/web/
+            assets.srcDirs = ['src/main/assets']
+        }
+    }
+
+    signingConfigs {
+        release {
+            def ks = file("release.keystore")
+            if (ks.exists()) {
+                storeFile ks
+                storePassword System.getenv("KEYSTORE_PASSWORD") ?: "kaidastudio2026"
+                keyAlias System.getenv("KEY_ALIAS") ?: "kaidastudio"
+                keyPassword System.getenv("KEY_PASSWORD") ?: "kaidastudio2026"
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            if (file("release.keystore").exists()) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

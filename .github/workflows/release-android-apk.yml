@@ -1,0 +1,112 @@
+name: Build & Release Android .apk
+
+on:
+  push:
+    tags:
+      - 'android-v*'
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release version tag (e.g. android-v1.0.0)'
+        required: true
+        default: 'android-v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine release version
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${TAG#android-}"
+          VERSION="${VERSION#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Stage untouched web/ build and generate Kai Da Studio launcher icons
+        run: |
+          mkdir -p android/app/src/main/assets
+          rm -rf android/app/src/main/assets/web
+          cp -R web android/app/src/main/assets/web
+          python3 -m pip install --quiet pillow
+
+          python3 - <<'PY'
+          import os
+          from PIL import Image
+          src = Image.open("web/assets/kai-icon-512.png").convert("RGBA")
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          for folder, px in sizes.items():
+              d = os.path.join("android/app/src/main/res", folder)
+              os.makedirs(d, exist_ok=True)
+              src.resize((px, px), Image.Resampling.LANCZOS).save(os.path.join(d, "ic_launcher.png"), optimize=True)
+          PY
+
+      - name: Generate Android signing keystore and build signed release APK
+        run: |
+          keytool -genkeypair -v \
+            -keystore android/app/release.keystore \
+            -storepass kaidastudio2026 \
+            -keypass kaidastudio2026 \
+            -alias kaidastudio \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=King Kai Da Emperor, OU=Kai Da Studio, O=Kai Da Studio, L=Los Angeles, ST=CA, C=US"
+
+          cd android
+          gradle :app:assembleRelease -PappVersionName="${{ steps.ver.outputs.version }}" -PappVersionCode="${{ github.run_number }}"
+          cd ..
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk dist/King-Kai-Da-Emperor-Android.apk
+          ls -lh dist/King-Kai-Da-Emperor-Android.apk
+
+      - name: Publish Android APK Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          NOTES=$(cat <<'EOF'
+          ## King Kai Da Emperor — Android `.apk` Release
+
+          Duplicated untouched build of `kaidagodsemperor.info` (Public Hub + Private Vault: Catalog & Archive, Status & Insights, 365 Wheel, Remote Post, and Drive Cloud 10 TB Hub) packaged as a standalone signed Android `.apk`.
+
+          ### Install on Android
+          1. Download **`King-Kai-Da-Emperor-Android.apk`** on your Android phone or tablet.
+          2. Tap the downloaded `.apk` file and allow **"Install unknown apps"** if prompted.
+          3. Launch **King Kai Da Emperor** (with the **Kai Da Studio** icon). Triple-tap the logo on the Public Hub to open the Private Vault.
+          EOF
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/King-Kai-Da-Emperor-Android.apk --clobber
+          else
+            gh release create "$TAG" dist/King-Kai-Da-Emperor-Android.apk \
+              --title "King Kai Da Emperor — Android APK ($TAG)" \
+              --notes "$NOTES"
+          fi

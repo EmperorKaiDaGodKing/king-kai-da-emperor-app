@@ -1,0 +1,30 @@
+name: KingKaiDaEmperor
+options:
+  bundleIdPrefix: info.kaidagodsemperor
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  KingKaiDaEmperor:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: App.swift
+      - path: Assets.xcassets
+      - path: ../web
+        type: folder
+        buildPhase: resources
+    info:
+      path: Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: info.kaidagodsemperor.ios
+        PRODUCT_NAME: KingKaiDaEmperor
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_VERSION: "5.0"
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""
