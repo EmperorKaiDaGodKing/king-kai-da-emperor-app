@@ -1,0 +1,103 @@
+name: Build & Release macOS .app
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release version tag (e.g. v1.0.1)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine release version
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Generate AppIcon.icns from Kai Da Studio icon
+        run: |
+          mkdir -p dist/AppIcon.iconset
+          SRC="web/assets/kai-icon-512.png"
+          sips -z 16 16     "$SRC" --out dist/AppIcon.iconset/icon_16x16.png
+          sips -z 32 32     "$SRC" --out dist/AppIcon.iconset/icon_16x16@2x.png
+          sips -z 32 32     "$SRC" --out dist/AppIcon.iconset/icon_32x32.png
+          sips -z 64 64     "$SRC" --out dist/AppIcon.iconset/icon_32x32@2x.png
+          sips -z 128 128   "$SRC" --out dist/AppIcon.iconset/icon_128x128.png
+          sips -z 256 256   "$SRC" --out dist/AppIcon.iconset/icon_128x128@2x.png
+          sips -z 256 256   "$SRC" --out dist/AppIcon.iconset/icon_256x256.png
+          sips -z 512 512   "$SRC" --out dist/AppIcon.iconset/icon_256x256@2x.png
+          sips -z 512 512   "$SRC" --out dist/AppIcon.iconset/icon_512x512.png
+          sips -z 1024 1024 "$SRC" --out dist/AppIcon.iconset/icon_512x512@2x.png
+          iconutil -c icns dist/AppIcon.iconset -o dist/AppIcon.icns
+
+      - name: Compile Universal macOS binary (Apple Silicon + Intel)
+        run: |
+          mkdir -p dist/bin
+          swiftc -O -target arm64-apple-macos12.0 -framework Cocoa -framework WebKit -framework Network macos/App.swift -o dist/bin/KingKaiDaEmperor-arm64
+          swiftc -O -target x86_64-apple-macos12.0 -framework Cocoa -framework WebKit -framework Network macos/App.swift -o dist/bin/KingKaiDaEmperor-x86_64
+          lipo -create dist/bin/KingKaiDaEmperor-arm64 dist/bin/KingKaiDaEmperor-x86_64 -output dist/bin/KingKaiDaEmperor
+          file dist/bin/KingKaiDaEmperor
+
+      - name: Assemble and sign King Kai Da Emperor.app
+        run: |
+          APP="dist/King Kai Da Emperor.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp dist/bin/KingKaiDaEmperor "$APP/Contents/MacOS/KingKaiDaEmperor"
+          chmod +x "$APP/Contents/MacOS/KingKaiDaEmperor"
+          cp dist/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+          cp -R web "$APP/Contents/Resources/web"
+          sed -e "s/__VERSION__/${{ steps.ver.outputs.version }}/g" \
+              -e "s/__BUILD__/${{ github.run_number }}/g" \
+              macos/Info.plist > "$APP/Contents/Info.plist"
+          codesign --force --deep --sign - "$APP"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" dist/King-Kai-Da-Emperor-macOS.app.zip
+          ls -lh dist/King-Kai-Da-Emperor-macOS.app.zip
+
+      - name: Build single-file portable HTML
+        run: |
+          python3 scripts/build_portable.py
+          ls -lh dist/King-Kai-Da-Emperor-Standalone.html
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          NOTES=$(cat <<'EOF'
+          ## King Kai Da Emperor — Standalone `.app` & Portable Release
+
+          Duplicated untouched build of `kaidagodsemperor.info` (Public Hub + Private Vault: Catalog & Archive, Status & Insights, 365 Wheel, Remote Post, and Drive Cloud 10 TB Hub) packaged in `.app` and single-file portable formats.
+
+          ### Included Downloads
+          - **`King-Kai-Da-Emperor-macOS.app.zip`** — Native Universal macOS app (`King Kai Da Emperor.app`, Apple Silicon + Intel) with the **Kai Da Studio** app icon, native dark window, and embedded offline bundle.
+            - *First launch on Mac (unsigned build):* Unzip, then Right-click **`King Kai Da Emperor.app`** → **Open** → **Open**.
+            - *Shortcuts:* **`⌘2`** opens the Private Vault (or triple-tap the logo), **`⌘1`** returns to the Public Hub.
+          - **`King-Kai-Da-Emperor-Standalone.html`** — All-in-one single portable HTML file (CSS, JS, and assets embedded) for Mac, iPad, iPhone, or Windows.
+          EOF
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/King-Kai-Da-Emperor-macOS.app.zip dist/King-Kai-Da-Emperor-Standalone.html --clobber
+          else
+            gh release create "$TAG" dist/King-Kai-Da-Emperor-macOS.app.zip dist/King-Kai-Da-Emperor-Standalone.html \
+              --title "King Kai Da Emperor $TAG" \
+              --notes "$NOTES"
+          fi
