@@ -7,9 +7,9 @@
   <key>CFBundleDisplayName</key>
   <string>King Kai Da Emperor</string>
   <key>CFBundleExecutable</key>
-  <string>$(EXECUTABLE_NAME)</string>
+  <string>KingKaiDaEmperor</string>
   <key>CFBundleIdentifier</key>
-  <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+  <string>info.kaidagodsemperor.ios</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
@@ -17,9 +17,16 @@
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>$(MARKETING_VERSION)</string>
+  <string>__VERSION__</string>
   <key>CFBundleVersion</key>
-  <string>$(CURRENT_PROJECT_VERSION)</string>
+  <string>__BUILD__</string>
+  <key>MinimumOSVersion</key>
+  <string>15.0</string>
+  <key>UIDeviceFamily</key>
+  <array>
+    <integer>1</integer>
+    <integer>2</integer>
+  </array>
   <key>LSRequiresIPhoneOS</key>
   <true/>
   <key>NSAppTransportSecurity</key>

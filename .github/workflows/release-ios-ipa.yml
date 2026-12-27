@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   build-ios-ipa:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -35,36 +35,42 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
-      - name: Generate 1024x1024 iOS AppIcon from Kai Da Studio icon
+      - name: Compile iOS arm64 binary, assets, and package .ipa
         run: |
+          APP="dist/ipa-stage/Payload/KingKaiDaEmperor.app"
+          mkdir -p "$APP"
+
+          # 1. Generate 1024x1024 AppIcon and compile Assets.xcassets via actool
           sips -z 1024 1024 web/assets/kai-icon-512.png --out ios/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
+          xcrun actool ios/Assets.xcassets \
+            --compile "$APP" \
+            --platform iphoneos \
+            --minimum-deployment-target 15.0 \
+            --app-icon AppIcon \
+            --output-partial-info-plist dist/partial-info.plist
 
-      - name: Install XcodeGen and generate Xcode project
-        run: |
-          brew install xcodegen
-          cd ios
-          xcodegen generate
+          # 2. Compile arm64 iOS Swift binary
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          xcrun --sdk iphoneos swiftc -O -parse-as-library \
+            -sdk "$SDK" \
+            -target arm64-apple-ios15.0 \
+            -framework UIKit -framework WebKit -framework Network \
+            ios/App.swift -o "$APP/KingKaiDaEmperor"
+          chmod +x "$APP/KingKaiDaEmperor"
+          file "$APP/KingKaiDaEmperor"
 
-      - name: Compile iOS arm64 release .app and package .ipa
-        run: |
-          xcodebuild \
-            -project ios/KingKaiDaEmperor.xcodeproj \
-            -scheme KingKaiDaEmperor \
-            -configuration Release \
-            -sdk iphoneos \
-            -derivedDataPath dist/ios-build \
-            MARKETING_VERSION="${{ steps.ver.outputs.version }}" \
-            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            build
+          # 3. Copy untouched web/ bundle, PkgInfo, and merge Info.plist
+          cp -R web "$APP/web"
+          printf 'APPL????' > "$APP/PkgInfo"
+          sed -e "s/__VERSION__/${{ steps.ver.outputs.version }}/g" \
+              -e "s/__BUILD__/${{ github.run_number }}/g" \
+              ios/Info.plist > "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Merge dist/partial-info.plist" "$APP/Info.plist" || true
+          plutil -convert binary1 "$APP/Info.plist"
 
-          APP_PATH="dist/ios-build/Build/Products/Release-iphoneos/KingKaiDaEmperor.app"
-          test -d "$APP_PATH"
-          test -f "$APP_PATH/web/index.html"
-          mkdir -p dist/ipa-stage/Payload
-          cp -R "$APP_PATH" dist/ipa-stage/Payload/KingKaiDaEmperor.app
+          # 4. Package .ipa
+          test -f "$APP/KingKaiDaEmperor"
+          test -f "$APP/web/index.html"
           cd dist/ipa-stage
           zip -r -y ../King-Kai-Da-Emperor-iOS.ipa Payload
           cd ../..
